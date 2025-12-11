@@ -1,0 +1,286 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>HF ENGINE | BYPASS EDITION</title>
+    <link href="https://fonts.googleapis.com/css2?family=Space+Mono:wght@400;700&display=swap" rel="stylesheet">
+    <style>
+        :root {
+            --bg: #121212;
+            --surface: #1e1e1e;
+            --primary: #ffd700; /* Gold */
+            --text: #ffffff;
+        }
+
+        body {
+            background-color: var(--bg);
+            color: var(--text);
+            font-family: 'Space Mono', monospace;
+            margin: 0;
+            display: flex;
+            height: 100vh;
+            overflow: hidden;
+        }
+
+        /* SIDEBAR */
+        .sidebar {
+            width: 350px;
+            background: var(--surface);
+            padding: 25px;
+            display: flex;
+            flex-direction: column;
+            gap: 20px;
+            border-right: 1px solid #333;
+            box-shadow: 5px 0 15px rgba(0,0,0,0.5);
+            z-index: 10;
+        }
+
+        h1 { margin: 0; font-size: 1.2rem; letter-spacing: -1px; }
+        h1 span { color: var(--primary); }
+
+        .input-group { display: flex; flex-direction: column; gap: 8px; }
+        
+        label { font-size: 0.8rem; color: #888; font-weight: bold; }
+        
+        input, textarea {
+            background: #000;
+            border: 1px solid #444;
+            color: var(--primary);
+            padding: 12px;
+            border-radius: 4px;
+            font-family: inherit;
+            font-size: 0.9rem;
+            outline: none;
+        }
+        input:focus, textarea:focus { border-color: var(--primary); }
+
+        button {
+            background: var(--primary);
+            color: #000;
+            border: none;
+            padding: 15px;
+            font-weight: bold;
+            font-size: 1rem;
+            cursor: pointer;
+            border-radius: 4px;
+            margin-top: 10px;
+            transition: 0.2s;
+        }
+        button:hover { filter: brightness(1.1); }
+        button:disabled { background: #555; cursor: not-allowed; }
+
+        /* VISUALIZER */
+        .main-view {
+            flex: 1;
+            background: radial-gradient(circle at center, #2a2a2a 0%, #000 100%);
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            position: relative;
+        }
+
+        .frame-container {
+            width: 80%;
+            aspect-ratio: 16/9;
+            background: #000;
+            border: 2px solid #333;
+            position: relative;
+            overflow: hidden;
+            box-shadow: 0 0 50px rgba(0,0,0,0.5);
+        }
+
+        .slide {
+            position: absolute;
+            top: 0; left: 0;
+            width: 100%; height: 100%;
+            opacity: 0;
+            transition: opacity 1s ease;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+        }
+        .slide.active { opacity: 1; }
+
+        .slide img {
+            width: 100%; height: 100%;
+            object-fit: cover;
+            animation: zoomEffect 8s infinite alternate;
+        }
+        
+        @keyframes zoomEffect {
+            0% { transform: scale(1); }
+            100% { transform: scale(1.1); }
+        }
+
+        .caption-overlay {
+            position: absolute;
+            bottom: 20px; left: 0; right: 0;
+            text-align: center;
+        }
+        .caption-overlay span {
+            background: rgba(0,0,0,0.8);
+            color: white;
+            padding: 5px 15px;
+            font-size: 0.8rem;
+        }
+
+        /* LOGS */
+        .console-log {
+            margin-top: auto;
+            font-size: 0.7rem;
+            color: #666;
+            border-top: 1px solid #333;
+            padding-top: 10px;
+        }
+        .status-ok { color: #00ff88; }
+        .status-err { color: #ff4444; }
+
+    </style>
+</head>
+<body>
+
+    <aside class="sidebar">
+        <h1>HUGGINGFACE <span>PRO</span></h1>
+        
+        <div class="input-group">
+            <label>1. TOKEN (hf_...)</label>
+            <input type="password" id="hfToken" placeholder="Pega tu token aquí...">
+        </div>
+
+        <div class="input-group">
+            <label>2. IDEA DEL VIDEO</label>
+            <textarea id="userPrompt" rows="4" placeholder="Ej: Un samurai cyberpunk meditando bajo la lluvia de neón..."></textarea>
+        </div>
+
+        <button onclick="runEngine()" id="btnAction">GENERAR VIDEO</button>
+
+        <div class="console-log" id="systemLog">
+            > Sistema en espera...
+        </div>
+    </aside>
+
+    <main class="main-view">
+        <div class="frame-container" id="stage">
+            <div style="height:100%; display:flex; align-items:center; justify-content:center; color:#444;">
+                NO HAY SEÑAL
+            </div>
+        </div>
+    </main>
+
+    <script>
+        // CONFIGURACIÓN AVANZADA
+        // Usamos Stable Diffusion 2.1 que es muy estable
+        const AI_MODEL = "stabilityai/stable-diffusion-2-1";
+        
+        // EL SECRETO: Usamos un proxy público para evitar el error de CORS en tu PC
+        const PROXY_URL = "https://corsproxy.io/?"; 
+
+        let slideInterval;
+
+        async function runEngine() {
+            const token = document.getElementById('hfToken').value.trim();
+            const prompt = document.getElementById('userPrompt').value.trim();
+            const log = document.getElementById('systemLog');
+            const btn = document.getElementById('btnAction');
+            const stage = document.getElementById('stage');
+
+            if(!token.startsWith('hf_')) return alert("El token debe empezar por hf_");
+            if(!prompt) return alert("Escribe una idea");
+
+            // UI Reset
+            btn.disabled = true;
+            btn.innerText = "PROCESANDO...";
+            stage.innerHTML = '<div style="color:white; text-align:center">🧠 LA IA ESTÁ IMAGINANDO...<br><small>Esto puede tardar unos segundos</small></div>';
+            log.innerHTML = "> Iniciando conexión segura...";
+            clearInterval(slideInterval);
+
+            try {
+                // Generamos 3 variaciones para crear la animación
+                const prompts = [
+                    `${prompt}, cinematic shot, highly detailed, 8k`,
+                    `${prompt}, close up, dramatic lighting, photorealistic`,
+                    `${prompt}, wide angle, action shot, motion blur`
+                ];
+
+                const images = [];
+
+                for(let i=0; i<prompts.length; i++) {
+                    log.innerHTML = `> Generando Frame ${i+1}/3...`;
+                    
+                    // LLAMADA A LA API CON EL TRUCO DEL PROXY
+                    const blob = await fetchHuggingFace(prompts[i], token);
+                    const url = URL.createObjectURL(blob);
+                    images.push(url);
+                }
+
+                log.innerHTML = "<span class='status-ok'>> ¡RENDERIZADO COMPLETADO!</span>";
+                startPlayback(images);
+
+            } catch (error) {
+                console.error(error);
+                log.innerHTML = `<span class='status-err'>> ERROR: ${error.message}</span>`;
+                stage.innerHTML = '<div style="color:red">ERROR DE CONEXIÓN</div>';
+                alert("Si falla, verifica que tu TOKEN sea 'Read' y tenga permisos.");
+            } finally {
+                btn.disabled = false;
+                btn.innerText = "GENERAR VIDEO";
+            }
+        }
+
+        async function fetchHuggingFace(promptText, token) {
+            const apiUrl = `https://api-inference.huggingface.co/models/${AI_MODEL}`;
+            
+            // Aquí está la magia: pegamos el proxy antes de la URL de Hugging Face
+            // Esto evita que el navegador bloquee la conexión
+            const finalUrl = PROXY_URL + encodeURIComponent(apiUrl);
+
+            const response = await fetch(finalUrl, {
+                method: "POST",
+                headers: {
+                    "Authorization": `Bearer ${token}`,
+                    "Content-Type": "application/json"
+                },
+                body: JSON.stringify({ inputs: promptText })
+            });
+
+            if(!response.ok) {
+                const text = await response.text();
+                if(text.includes("loading")) throw new Error("El modelo se está despertando (Espera 20s)");
+                throw new Error("Fallo en la API de Hugging Face");
+            }
+
+            return await response.blob();
+        }
+
+        function startPlayback(imageUrls) {
+            const stage = document.getElementById('stage');
+            stage.innerHTML = ''; // Limpiar
+
+            // Crear Slides
+            imageUrls.forEach((url, idx) => {
+                const div = document.createElement('div');
+                div.className = `slide ${idx === 0 ? 'active' : ''}`;
+                div.innerHTML = `
+                    <img src="${url}">
+                    <div class="caption-overlay">
+                        <span>FRAME 0${idx+1} | GENERATED BY AI</span>
+                    </div>
+                `;
+                stage.appendChild(div);
+            });
+
+            // Loop de animación
+            let current = 0;
+            const slides = document.querySelectorAll('.slide');
+            
+            slideInterval = setInterval(() => {
+                slides[current].classList.remove('active');
+                current = (current + 1) % slides.length;
+                slides[current].classList.add('active');
+            }, 3000);
+        }
+
+    </script>
+</body>
+</html>
